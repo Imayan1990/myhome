@@ -1,0 +1,97 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: myhome-postgres-dev
+    environment:
+      POSTGRES_USER: myhome_dev
+      POSTGRES_PASSWORD: myhome_dev_password
+      POSTGRES_DB: myhome_dev
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U myhome_dev -d myhome_dev"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - myhome-network
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: myhome-redis-dev
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - myhome-network
+
+  # Backend API
+  backend:
+    build:
+      context: ./myhome-backend
+      dockerfile: Dockerfile
+    container_name: myhome-backend-dev
+    environment:
+      NODE_ENV: development
+      PORT: 3001
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: myhome_dev
+      DB_PASSWORD: myhome_dev_password
+      DB_NAME: myhome_dev
+      REDIS_URL: redis://redis:6379
+      FRONTEND_URL: http://localhost:3000
+      ALLOWED_ORIGINS: http://localhost:3000,http://localhost:3001
+      JWT_SECRET: your-super-secret-jwt-key-min-32-chars-long-here-1234567890
+      JWT_REFRESH_SECRET: your-super-secret-refresh-key-min-32-chars-long-here-1234567890
+      LOG_LEVEL: debug
+    ports:
+      - "3001:3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./myhome-backend/src:/app/src
+      - ./myhome-backend/logs:/app/logs
+    networks:
+      - myhome-network
+    command: npm run dev
+
+  # Frontend Next.js
+  frontend:
+    build:
+      context: ./myhome-frontend
+      dockerfile: Dockerfile
+    container_name: myhome-frontend-dev
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:3001
+      NODE_ENV: development
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    volumes:
+      - ./myhome-frontend/src:/app/src
+    networks:
+      - myhome-network
+    command: npm run dev
+
+volumes:
+  postgres_data:
+
+networks:
+  myhome-network:
+    driver: bridge
